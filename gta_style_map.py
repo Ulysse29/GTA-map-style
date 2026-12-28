@@ -13,6 +13,7 @@ import argparse
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import osmnx as ox
 from matplotlib.collections import LineCollection, PatchCollection
 from matplotlib.patches import Polygon as MplPolygon
@@ -55,11 +56,19 @@ TITLE = "#ffd166"     # titre jaune soleil
 STROKE = "#7b2cbf"    # contour violet
 
 TAGS = {
-    "landuse": ["residential", "commercial", "industrial", "grass", "cemetery", "retail"],
+    "landuse": ["residential", "commercial", "industrial", "retail", "grass",
+                "cemetery", "forest", "meadow", "farmland", "orchard",
+                "village_green", "recreation_ground"],
     "leisure": ["park", "garden", "pitch", "playground"],
     "natural": ["water", "bay", "beach"],
     "building": True,
 }
+
+# Distinction des zones : urbain (sable), espaces verts, eau, plages
+LAND_LANDUSE = {"residential", "commercial", "industrial", "retail"}
+GREEN_LANDUSE = {"grass", "forest", "meadow", "farmland", "orchard",
+                 "cemetery", "village_green", "recreation_ground"}
+WATER_NATURAL = {"water", "bay"}
 
 
 def resolve_bbox(place, bbox_arg, pad=0.002):
@@ -91,6 +100,24 @@ def fetch_features(bbox):
         ox.features_from_bbox, bbox, tags=TAGS).to_crs(3857)
 
 
+def build_layers(feats):
+    """Découpe les features OSM en calques : land / beach / water / park / building."""
+    def mask(col, values=None):
+        if col not in feats.columns:
+            return feats.iloc[0:0]
+        if values is None:
+            return feats[feats[col].notna()]
+        return feats[feats[col].isin(values)]
+
+    return {
+        "land": mask("landuse", LAND_LANDUSE),
+        "beach": mask("natural", {"beach"}),
+        "water": mask("natural", WATER_NATURAL),
+        "park": pd.concat([mask("leisure"), mask("landuse", GREEN_LANDUSE)]),
+        "building": mask("building"),
+    }
+
+
 def polygons_of(gdf):
     patches = []
     for geom in gdf.geometry.dropna():
@@ -113,7 +140,8 @@ def build_figure(edges, layers, title, dpi=200):
     fig.patch.set_facecolor(BG)
     ax.set_facecolor(SEA)
 
-    style = {"land": (LAND, 0.95, 1), "water": (WATER, 0.95, 2),
+    style = {"land": (LAND, 0.95, 1), "beach": ("#f5d9a8", 0.95, 1.5),
+             "water": (WATER, 0.95, 2),
              "park": (PARK, 0.95, 3), "building": (BUILDING, 0.6, 4)}
     for name, gdf in layers.items():
         color, alpha, z = style.get(name, ("#888888", 0.9, 1))
@@ -166,13 +194,7 @@ def main():
         p.error("indiquez une ville ou --bbox")
     bbox = resolve_bbox(a.place, a.bbox)
     feats = fetch_features(bbox)
-    layers = {
-        "land": feats[feats["landuse"].notna()] if "landuse" in feats else None,
-        "water": feats[feats["natural"].notna()] if "natural" in feats else None,
-        "park": feats[feats["leisure"].notna()] if "leisure" in feats else None,
-        "building": feats[feats["building"].notna()] if "building" in feats else None,
-    }
-    render(fetch_edges(bbox), layers, a.place or "ZONE", a.out)
+    render(fetch_edges(bbox), build_layers(feats), a.place or "ZONE", a.out)
 
 
 if __name__ == "__main__":

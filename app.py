@@ -39,12 +39,7 @@ if run:
             title = place or "ZONE"
             edges = gm.fetch_edges(bbox)
             feats = gm.fetch_features(bbox)
-            layers = {
-                "land": feats[feats["landuse"].notna()] if "landuse" in feats else None,
-                "water": feats[feats["natural"].notna()] if "natural" in feats else None,
-                "park": feats[feats["leisure"].notna()] if "leisure" in feats else None,
-                "building": feats[feats["building"].notna()] if "building" in feats else None,
-            }
+            layers = gm.build_layers(feats)
             fig = gm.build_figure(edges, layers, title, dpi=dpi)
             buf = io.BytesIO()
             fig.savefig(buf, format="png", facecolor=gm.BG,
