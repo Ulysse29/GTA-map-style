@@ -1,161 +1,137 @@
 #!/usr/bin/env python3
-"""Create an original, GTA-inspired street map from OpenStreetMap data."""
+"""Carte stylisée "façon GTA" d'une ville, à partir de données OpenStreetMap (ODbL).
 
+Usage :
+    python gta_style_map.py "Miami Beach, Floride, USA" carte.png
+    python gta_style_map.py --bbox 25.7920,25.7720,-80.1400,-80.1200 carte.png
+
+Données : OpenStreetMap via Overpass (© OpenStreetMap contributors, ODbL 1.0).
+Le style est une création originale inspirée des visuels Vice City (aucun asset Rockstar).
+"""
 import argparse
-from pathlib import Path
 
+import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
-from matplotlib.collections import LineCollection
-from matplotlib.lines import Line2D
+import numpy as np
 import osmnx as ox
+from matplotlib.collections import LineCollection, PatchCollection
+from matplotlib.patches import Polygon as MplPolygon
 
+ox.settings.overpass_url = "https://overpass-api.de/api/interpreter"
+ox.settings.use_cache = True
+ox.settings.log_console = False
 
-BACKGROUND = "#172b36"
-ROAD_COLORS = {
-    "local": "#91aaa8",
-    "collector": "#d2ae70",
-    "arterial": "#e48b75",
-    "motorway": "#f0d7a1",
-}
-ROAD_WIDTHS = {
-    "local": 0.45,
-    "collector": 0.8,
-    "arterial": 1.15,
-    "motorway": 1.55,
-}
+BG = "#0d0a26"        # nuit violette
+SEA = "#0e3a5f"       # océan profond
+LAND = "#e9b872"      # sable chaud
+PARK = "#2e8b6a"      # végétation
+WATER = "#0a5a8a"     # eau intérieure
+BUILDING = "#5b3a8e"  # blocs violets
+ROAD = "#ff4fa3"      # routes néon rose
+ROAD_GLOW = "#ff2e88"
+TITLE = "#ffd166"     # titre jaune soleil
+STROKE = "#7b2cbf"    # contour violet
 
-ROAD_TYPES = {
-    "motorway": {"motorway", "motorway_link"},
-    "arterial": {"trunk", "trunk_link", "primary", "primary_link"},
-    "collector": {
-        "secondary",
-        "secondary_link",
-        "tertiary",
-        "tertiary_link",
-    },
+TAGS = {
+    "landuse": ["residential", "commercial", "industrial", "grass", "cemetery", "retail"],
+    "leisure": ["park", "garden", "pitch", "playground"],
+    "natural": ["water", "bay", "beach"],
+    "building": True,
 }
 
 
-def _road_class(highway):
-    highway_types = set(highway) if isinstance(highway, (list, tuple, set)) else {highway}
-    for road_class in ("motorway", "arterial", "collector"):
-        if highway_types & ROAD_TYPES[road_class]:
-            return road_class
-    return "local"
+def resolve_bbox(place, bbox_arg, pad=0.002):
+    if bbox_arg:
+        n, s, e, w = (float(v) for v in bbox_arg.split(","))
+        return (n, s, e, w)
+    gdf = ox.geocode_to_gdf(place)
+    w, s, e, n = gdf.total_bounds  # xmin, ymin, xmax, ymax
+    return (n + pad, s - pad, e + pad, w - pad)
 
 
-def create_map(place, output, network_type="drive", dpi=300):
-    """Fetch and render a place's road network to an image file."""
-    graph = ox.graph_from_place(place, network_type=network_type, simplify=True)
-    graph = ox.project_graph(graph)
+def fetch_edges(bbox):
+    G = ox.graph_from_bbox(bbox, network_type="drive", simplify=True)
+    _, edges = ox.graph_to_gdfs(G)
+    return edges.to_crs(3857)
 
-    segments = {road_class: [] for road_class in ROAD_COLORS}
-    for start, end, _, data in graph.edges(keys=True, data=True):
-        geometry = data.get("geometry")
-        if geometry is not None:
-            segment = list(geometry.coords)
-        else:
-            segment = [
-                (graph.nodes[start]["x"], graph.nodes[start]["y"]),
-                (graph.nodes[end]["x"], graph.nodes[end]["y"]),
-            ]
-        segments[_road_class(data.get("highway"))].append(segment)
 
-    output = Path(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
+def fetch_features(bbox):
+    return ox.features_from_bbox(bbox, tags=TAGS).to_crs(3857)
 
-    fig, ax = plt.subplots(figsize=(12, 12), facecolor=BACKGROUND)
-    ax.set_facecolor(BACKGROUND)
-    for road_class in ("local", "collector", "arterial", "motorway"):
-        if segments[road_class]:
-            ax.add_collection(
-                LineCollection(
-                    segments[road_class],
-                    colors=ROAD_COLORS[road_class],
-                    linewidths=ROAD_WIDTHS[road_class],
-                    capstyle="round",
-                    zorder=("local", "collector", "arterial", "motorway").index(
-                        road_class
-                    ),
-                )
-            )
 
-    ax.autoscale()
-    ax.margins(0.025)
-    ax.set_aspect("equal", adjustable="datalim")
+def polygons_of(gdf):
+    patches = []
+    for geom in gdf.geometry.dropna():
+        geoms = geom.geoms if geom.geom_type == "MultiPolygon" else [geom]
+        for g in geoms:
+            if g.geom_type == "Polygon" and not g.is_empty:
+                patches.append(MplPolygon(np.asarray(g.exterior.coords)))
+    return patches
+
+
+def render(edges, layers, title, out):
+    """layers : dict nom -> GeoDataFrame de polygones (ex: {"land": gdf, "water": gdf, ...})."""
+    segments = [np.asarray(g.coords) for g in edges.geometry if g.geom_type == "LineString"]
+
+    fig, ax = plt.subplots(figsize=(12, 12), dpi=200)
+    fig.patch.set_facecolor(BG)
+    ax.set_facecolor(SEA)
+
+    style = {"land": (LAND, 0.95, 1), "water": (WATER, 0.95, 2),
+             "park": (PARK, 0.95, 3), "building": (BUILDING, 0.6, 4)}
+    for name, gdf in layers.items():
+        color, alpha, z = style.get(name, ("#888888", 0.9, 1))
+        if gdf is None or gdf.empty:
+            continue
+        ax.add_collection(PatchCollection(polygons_of(gdf), facecolor=color,
+                                          edgecolor="none", alpha=alpha, zorder=z))
+
+    ax.add_collection(LineCollection(segments, colors=ROAD_GLOW, linewidths=5,
+                                     alpha=0.25, capstyle="round", zorder=5))
+    ax.add_collection(LineCollection(segments, colors=ROAD, linewidths=1.6,
+                                     capstyle="round", zorder=6))
+
+    xmin, ymin, xmax, ymax = edges.total_bounds
+    m = (xmax - xmin) * 0.06
+    ax.set_xlim(xmin - m, xmax + m)
+    ax.set_ylim(ymin - m, ymax + m)
+    ax.set_aspect("equal")
     ax.axis("off")
 
-    fig.text(
-        0.055,
-        0.94,
-        place.upper(),
-        color="#f0d7a1",
-        fontsize=19,
-        fontweight="bold",
-        ha="left",
-        va="top",
-        family="sans-serif",
-    )
-    fig.text(
-        0.057,
-        0.91,
-        "STREET NETWORK  /  OPENSTREETMAP",
-        color="#91aaa8",
-        fontsize=7,
-        ha="left",
-        va="top",
-        family="sans-serif",
-        linespacing=1.5,
-    )
-    legend = [
-        Line2D([0], [0], color=ROAD_COLORS[name], lw=ROAD_WIDTHS[name] + 0.5, label=label)
-        for name, label in (
-            ("motorway", "Motorways"),
-            ("arterial", "Main roads"),
-            ("collector", "Secondary roads"),
-            ("local", "Local streets"),
-        )
-    ]
-    ax.legend(
-        handles=legend,
-        loc="lower left",
-        frameon=False,
-        labelcolor="#d6e0d9",
-        fontsize=8,
-        handlelength=2.2,
-    )
+    stroke = [pe.withStroke(linewidth=7, foreground=STROKE)]
+    ax.text(0.03, 0.96, title.upper(), transform=ax.transAxes, fontsize=40,
+            fontweight="bold", fontstyle="italic", color=TITLE, va="top",
+            path_effects=stroke, zorder=10)
+    ax.text(0.03, 0.885, "carte stylisée — données © OpenStreetMap (ODbL)",
+            transform=ax.transAxes, fontsize=11, color="#f1faee", va="top",
+            alpha=0.85, zorder=10)
+    ax.annotate("", xy=(0.94, 0.92), xytext=(0.94, 0.85), xycoords=ax.transAxes,
+                arrowprops=dict(arrowstyle="-|>", color=TITLE, lw=2.5), zorder=10)
+    ax.text(0.94, 0.935, "N", transform=ax.transAxes, fontsize=18, fontweight="bold",
+            color=TITLE, ha="center", va="bottom", path_effects=stroke, zorder=10)
 
-    fig.savefig(
-        output,
-        dpi=dpi,
-        facecolor=BACKGROUND,
-        bbox_inches="tight",
-        pad_inches=0.25,
-    )
+    fig.savefig(out, facecolor=BG, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
-    return output
+    print(f"OK -> {out} ({len(segments)} segments de routes)")
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Generate an original GTA-inspired street map using OpenStreetMap."
-    )
-    parser.add_argument("place", help='Place to map, e.g. "Los Angeles, California, USA"')
-    parser.add_argument("-o", "--output", default="map.png", help="Output image path")
-    parser.add_argument(
-        "--network-type",
-        choices=("drive", "walk", "bike", "all", "all_private"),
-        default="drive",
-        help="OpenStreetMap network type to download (default: drive)",
-    )
-    parser.add_argument("--dpi", type=int, default=300, help="Image resolution (default: 300)")
-    args = parser.parse_args()
-
-    if args.dpi <= 0:
-        parser.error("--dpi must be a positive integer")
-
-    output = create_map(args.place, args.output, args.network_type, args.dpi)
-    print(f"Map saved to {output}")
+    p = argparse.ArgumentParser(description="Carte stylisée façon GTA depuis OpenStreetMap")
+    p.add_argument("place", nargs="?", help='ex: "Miami Beach, Floride, USA"')
+    p.add_argument("out", nargs="?", default="gta_map.png")
+    p.add_argument("--bbox", help="nord,sud,est,ouest en degrés (ex: 25.792,25.772,-80.140,-80.120)")
+    a = p.parse_args()
+    if not a.place and not a.bbox:
+        p.error("indiquez une ville ou --bbox")
+    bbox = resolve_bbox(a.place, a.bbox)
+    feats = fetch_features(bbox)
+    layers = {
+        "land": feats[feats["landuse"].notna()] if "landuse" in feats else None,
+        "water": feats[feats["natural"].notna()] if "natural" in feats else None,
+        "park": feats[feats["leisure"].notna()] if "leisure" in feats else None,
+        "building": feats[feats["building"].notna()] if "building" in feats else None,
+    }
+    render(fetch_edges(bbox), layers, a.place or "ZONE", a.out)
 
 
 if __name__ == "__main__":

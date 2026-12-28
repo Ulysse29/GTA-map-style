@@ -1,45 +1,30 @@
-# GTA Map Style
+# GTA-map-style
 
-Générateur de cartes de rues inspirées de l'ambiance visuelle des cartes de jeux
-en monde ouvert. Il télécharge le réseau routier depuis OpenStreetMap et le rend
-avec une palette sombre et des couleurs distinctes selon l'importance des routes.
-Le style est original et n'utilise aucun visuel du jeu.
+Génère une carte stylisée « façon GTA » (inspiration Vice City : néon rose, sable chaud, nuit violette) d'une ville, à partir de données **OpenStreetMap** (licence ODbL).
 
-## Prérequis
-
-- Python 3.10 ou plus récent
-- Une connexion Internet pour récupérer les données OpenStreetMap
+> Le style est une création originale inspirée de l'esthétique Vice City — aucun asset, logo ou police de Rockstar Games n'est utilisé.
+> Les données cartographiques proviennent d'OpenStreetMap © contributeurs OpenStreetMap (ODbL 1.0), pas de Google Earth/Maps (dont le scraping est interdit par leurs CGU).
 
 ## Installation
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate  # Windows : .venv\Scripts\activate
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
 ```
 
 ## Utilisation
 
 ```bash
-python gta_style_map.py "Los Angeles, California, USA" --output los-angeles.png
+# Toute une ville (géocodée via Nominatim) :
+python gta_style_map.py "Miami Beach, Floride, USA" miami.png
+
+# Ou une zone précise (nord,sud,est,ouest en degrés) :
+python gta_style_map.py --bbox 25.7920,25.7720,-80.1400,-80.1200 zone.png
 ```
 
-Le réseau routier est utilisé par défaut. Choisissez un autre type de réseau et
-une résolution différente avec :
+## Personnalisation
 
-```bash
-python gta_style_map.py "San Andreas, California, USA" \
-  --network-type drive --output san-andreas.png --dpi 240
-```
+La charte graphique se règle via les constantes de couleur en haut de `gta_style_map.py` (`BG`, `SEA`, `LAND`, `PARK`, `WATER`, `BUILDING`, `ROAD`, `ROAD_GLOW`, `TITLE`, `STROKE`), ainsi que l'épaisseur des routes et du halo.
 
-Types pris en charge : `drive`, `walk`, `bike`, `all` et `all_private`.
-Le lieu doit être suffisamment précis pour être trouvé par le géocodeur
-OpenStreetMap.
+## Exemple de rendu
 
-## Données et attribution
-
-Les données proviennent d'OpenStreetMap et sont soumises à la licence
-[ODbL](https://www.openstreetmap.org/copyright). Le géocodage et le téléchargement
-des données sont effectués par OSMnx. Respectez les conditions d'utilisation des
-services OpenStreetMap et fournissez une attribution appropriée lors de la
-redistribution des cartes générées.
+Carte de Monaco générée avec ce script : fond nuit violette, routes néon rose avec halo, terre sable, parcs verts, bâtiments violets, titre jaune à contour violet.
