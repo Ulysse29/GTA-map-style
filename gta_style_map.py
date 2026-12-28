@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Carte stylisée "façon GTA" d'une ville, à partir de données OpenStreetMap (ODbL).
+
+Usage :
+    python gta_style_map.py "Miami Beach, Floride, USA" carte.png
+    python gta_style_map.py --bbox 25.7920,25.7720,-80.1400,-80.1200 carte.png
+
+Données : OpenStreetMap via Overpass (© OpenStreetMap contributors, ODbL 1.0).
+Le style est une création originale inspirée des visuels Vice City (aucun asset Rockstar).
+"""
+import argparse
+
+import matplotlib.patheffects as pe
+import matplotlib.pyplot as plt
+import numpy as np
+import osmnx as ox
+from matplotlib.collections import LineCollection, PatchCollection
+from matplotlib.patches import Polygon as MplPolygon
+
+ox.settings.overpass_url = "https://overpass-api.de/api/interpreter"
+ox.settings.use_cache = True
+ox.settings.log_console = False
+
+BG = "#0d0a26"        # nuit violette
+SEA = "#0e3a5f"       # océan profond
+LAND = "#e9b872"      # sable chaud
+PARK = "#2e8b6a"      # végétation
+WATER = "#0a5a8a"     # eau intérieure
+BUILDING = "#5b3a8e"  # blocs violets
+ROAD = "#ff4fa3"      # routes néon rose
+ROAD_GLOW = "#ff2e88"
+TITLE = "#ffd166"     # titre jaune soleil
+STROKE = "#7b2cbf"    # contour violet
+
+TAGS = {
+    "landuse": ["residential", "commercial", "industrial", "grass", "cemetery", "retail"],
+    "leisure": ["park", "garden", "pitch", "playground"],
+    "natural": ["water", "bay", "beach"],
+    "building": True,
+}
+
+
+def resolve_bbox(place, bbox_arg, pad=0.002):
+    if bbox_arg:
+        n, s, e, w = (float(v) for v in bbox_arg.split(","))
+        return (n, s, e, w)
+    gdf = ox.geocode_to_gdf(place)
+    w, s, e, n = gdf.total_bounds  # xmin, ymin, xmax, ymax
+    return (n + pad, s - pad, e + pad, w - pad)
+
+
+def fetch_edges(bbox):
+    G = ox.graph_from_bbox(bbox, network_type="drive", simplify=True)
+    _, edges = ox.graph_to_gdfs(G)
+    return edges.to_crs(3857)
+
+
+def fetch_features(bbox):
+    return ox.features_from_bbox(bbox, tags=TAGS).to_crs(3857)
+
+
+def polygons_of(gdf):
+    patches = []
+    for geom in gdf.geometry.dropna():
+        geoms = geom.geoms if geom.geom_type == "MultiPolygon" else [geom]
+        for g in geoms:
+            if g.geom_type == "Polygon" and not g.is_empty:
+                patches.append(MplPolygon(np.asarray(g.exterior.coords)))
+    return patches
+
+
+def render(edges, layers, title, out):
+    """layers : dict nom -> GeoDataFrame de polygones (ex: {"land": gdf, "water": gdf, ...})."""
+    segments = [np.asarray(g.coords) for g in edges.geometry if g.geom_type == "LineString"]
+
+    fig, ax = plt.subplots(figsize=(12, 12), dpi=200)
+    fig.patch.set_facecolor(BG)
+    ax.set_facecolor(SEA)
+
+    style = {"land": (LAND, 0.95, 1), "water": (WATER, 0.95, 2),
+             "park": (PARK, 0.95, 3), "building": (BUILDING, 0.6, 4)}
+    for name, gdf in layers.items():
+        color, alpha, z = style.get(name, ("#888888", 0.9, 1))
+        if gdf is None or gdf.empty:
+            continue
+        ax.add_collection(PatchCollection(polygons_of(gdf), facecolor=color,
+                                          edgecolor="none", alpha=alpha, zorder=z))
+
+    ax.add_collection(LineCollection(segments, colors=ROAD_GLOW, linewidths=5,
+                                     alpha=0.25, capstyle="round", zorder=5))
+    ax.add_collection(LineCollection(segments, colors=ROAD, linewidths=1.6,
+                                     capstyle="round", zorder=6))
+
+    xmin, ymin, xmax, ymax = edges.total_bounds
+    m = (xmax - xmin) * 0.06
+    ax.set_xlim(xmin - m, xmax + m)
+    ax.set_ylim(ymin - m, ymax + m)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+    stroke = [pe.withStroke(linewidth=7, foreground=STROKE)]
+    ax.text(0.03, 0.96, title.upper(), transform=ax.transAxes, fontsize=40,
+            fontweight="bold", fontstyle="italic", color=TITLE, va="top",
+            path_effects=stroke, zorder=10)
+    ax.text(0.03, 0.885, "carte stylisée — données © OpenStreetMap (ODbL)",
+            transform=ax.transAxes, fontsize=11, color="#f1faee", va="top",
+            alpha=0.85, zorder=10)
+    ax.annotate("", xy=(0.94, 0.92), xytext=(0.94, 0.85), xycoords=ax.transAxes,
+                arrowprops=dict(arrowstyle="-|>", color=TITLE, lw=2.5), zorder=10)
+    ax.text(0.94, 0.935, "N", transform=ax.transAxes, fontsize=18, fontweight="bold",
+            color=TITLE, ha="center", va="bottom", path_effects=stroke, zorder=10)
+
+    fig.savefig(out, facecolor=BG, bbox_inches="tight", pad_inches=0.15)
+    plt.close(fig)
+    print(f"OK -> {out} ({len(segments)} segments de routes)")
+
+
+def main():
+    p = argparse.ArgumentParser(description="Carte stylisée façon GTA depuis OpenStreetMap")
+    p.add_argument("place", nargs="?", help='ex: "Miami Beach, Floride, USA"')
+    p.add_argument("out", nargs="?", default="gta_map.png")
+    p.add_argument("--bbox", help="nord,sud,est,ouest en degrés (ex: 25.792,25.772,-80.140,-80.120)")
+    a = p.parse_args()
+    if not a.place and not a.bbox:
+        p.error("indiquez une ville ou --bbox")
+    bbox = resolve_bbox(a.place, a.bbox)
+    feats = fetch_features(bbox)
+    layers = {
+        "land": feats[feats["landuse"].notna()] if "landuse" in feats else None,
+        "water": feats[feats["natural"].notna()] if "natural" in feats else None,
+        "park": feats[feats["leisure"].notna()] if "leisure" in feats else None,
+        "building": feats[feats["building"].notna()] if "building" in feats else None,
+    }
+    render(fetch_edges(bbox), layers, a.place or "ZONE", a.out)
+
+
+if __name__ == "__main__":
+    main()
