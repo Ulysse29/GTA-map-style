@@ -17,9 +17,30 @@ import osmnx as ox
 from matplotlib.collections import LineCollection, PatchCollection
 from matplotlib.patches import Polygon as MplPolygon
 
-ox.settings.overpass_url = "https://overpass-api.de/api/interpreter"
+# Miroirs Overpass essayés dans l'ordre jusqu'à succès (le principal 403/rate-limit souvent)
+OVERPASS_ENDPOINTS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.osm.ch/api/interpreter",
+]
+ox.settings.overpass_url = OVERPASS_ENDPOINTS[0]
 ox.settings.use_cache = True
 ox.settings.log_console = False
+
+
+def _with_overpass_fallback(fetch_fn, *args, **kwargs):
+    """Exécute fetch_fn en essayant chaque miroir Overpass à la suite."""
+    last_err = None
+    for url in OVERPASS_ENDPOINTS:
+        ox.settings.overpass_url = url
+        try:
+            return fetch_fn(*args, **kwargs)
+        except Exception as e:
+            last_err = e
+    raise RuntimeError(
+        f"Tous les miroirs Overpass ont échoué. Dernière erreur ({url}) : {last_err}"
+    )
 
 BG = "#0d0a26"        # nuit violette
 SEA = "#0e3a5f"       # océan profond
@@ -57,13 +78,15 @@ def resolve_bbox(place, bbox_arg, pad=0.002):
 
 
 def fetch_edges(bbox):
-    G = ox.graph_from_bbox(bbox, network_type="drive", simplify=True)
+    G = _with_overpass_fallback(
+        ox.graph_from_bbox, bbox, network_type="drive", simplify=True)
     _, edges = ox.graph_to_gdfs(G)
     return edges.to_crs(3857)
 
 
 def fetch_features(bbox):
-    return ox.features_from_bbox(bbox, tags=TAGS).to_crs(3857)
+    return _with_overpass_fallback(
+        ox.features_from_bbox, bbox, tags=TAGS).to_crs(3857)
 
 
 def polygons_of(gdf):
