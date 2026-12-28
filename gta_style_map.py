@@ -69,11 +69,15 @@ def polygons_of(gdf):
     return patches
 
 
-def render(edges, layers, title, out):
-    """layers : dict nom -> GeoDataFrame de polygones (ex: {"land": gdf, "water": gdf, ...})."""
+def build_figure(edges, layers, title, dpi=200):
+    """Construit la figure matplotlib stylisée (sans la sauvegarder).
+
+    layers : dict nom -> GeoDataFrame de polygones (ex: {"land": gdf, "water": gdf, ...}).
+    Retourne la figure ; l'appelant est responsable de la fermer (plt.close).
+    """
     segments = [np.asarray(g.coords) for g in edges.geometry if g.geom_type == "LineString"]
 
-    fig, ax = plt.subplots(figsize=(12, 12), dpi=200)
+    fig, ax = plt.subplots(figsize=(12, 12), dpi=dpi)
     fig.patch.set_facecolor(BG)
     ax.set_facecolor(SEA)
 
@@ -109,10 +113,15 @@ def render(edges, layers, title, out):
                 arrowprops=dict(arrowstyle="-|>", color=TITLE, lw=2.5), zorder=10)
     ax.text(0.94, 0.935, "N", transform=ax.transAxes, fontsize=18, fontweight="bold",
             color=TITLE, ha="center", va="bottom", path_effects=stroke, zorder=10)
+    return fig
 
-    fig.savefig(out, facecolor=BG, bbox_inches="tight", pad_inches=0.15)
+
+def render(edges, layers, title, out, dpi=200):
+    fig = build_figure(edges, layers, title, dpi=dpi)
+    fig.savefig(out, facecolor=BG, bbox_inches="tight", pad_inches=0.15, dpi=dpi)
     plt.close(fig)
-    print(f"OK -> {out} ({len(segments)} segments de routes)")
+    n = sum(1 for g in edges.geometry if g.geom_type == "LineString")
+    print(f"OK -> {out} ({n} segments de routes)")
 
 
 def main():

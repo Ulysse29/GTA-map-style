@@ -21,6 +21,21 @@ python gta_style_map.py "Miami Beach, Floride, USA" miami.png
 python gta_style_map.py --bbox 25.7920,25.7720,-80.1400,-80.1200 zone.png
 ```
 
+## Application web
+
+Une interface web (Streamlit) permet de générer la carte dans le navigateur :
+
+```bash
+streamlit run app.py
+```
+
+Puis ouvrez http://localhost:8501, choisissez une ville ou une bbox, et cliquez sur « Générer la carte ».
+
+### Déploiement en ligne (gratuit)
+1. Connectez-vous sur [share.streamlit.io](https://share.streamlit.io) avec votre compte GitHub.
+2. « New app » → dépôt `Ulysse29/GTA-map-style`, branche `vibe/gta-style-map-e1f0aa`, fichier `app.py`.
+3. L'application sera accessible via une URL publique du type `https://<nom>.streamlit.app`.
+
 ## Personnalisation
 
 La charte graphique se règle via les constantes de couleur en haut de `gta_style_map.py` (`BG`, `SEA`, `LAND`, `PARK`, `WATER`, `BUILDING`, `ROAD`, `ROAD_GLOW`, `TITLE`, `STROKE`), ainsi que l'épaisseur des routes et du halo.
