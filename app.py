@@ -59,6 +59,8 @@ if run:
             )
         except Exception as e:
             st.error(f"Erreur pendant la génération : {e}")
-            st.info("Conseil : réessayez, ou réduisez la zone (bbox plus petite).")
+            st.info("Conseils : réessayez, testez un nom de ville plus connu "
+                    "(ex. « Paris, France »), ou utilisez le mode « Coordonnées (bbox) » "
+                    "pour les petits lieux.")
 else:
     st.info("Choisissez une ville ou une zone dans la barre latérale, puis cliquez sur « Générer la carte ».")

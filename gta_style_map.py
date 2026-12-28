@@ -41,12 +41,19 @@ TAGS = {
 
 
 def resolve_bbox(place, bbox_arg, pad=0.002):
+    """Retourne (nord, sud, est, ouest). Repli sur le centroïde si la requête
+    ne renvoie qu'un point (petits lieux), avec un tampon plus large."""
     if bbox_arg:
         n, s, e, w = (float(v) for v in bbox_arg.split(","))
         return (n, s, e, w)
-    gdf = ox.geocode_to_gdf(place)
-    w, s, e, n = gdf.total_bounds  # xmin, ymin, xmax, ymax
-    return (n + pad, s - pad, e + pad, w - pad)
+    try:
+        gdf = ox.geocode_to_gdf(place)
+        w, s, e, n = gdf.total_bounds  # xmin, ymin, xmax, ymax
+        return (n + pad, s - pad, e + pad, w - pad)
+    except Exception:
+        lat, lon = ox.geocode(place)  # point (petit lieu)
+        big = 0.01  # ~1 km
+        return (lat + big, lat - big, lon + big, lon - big)
 
 
 def fetch_edges(bbox):
