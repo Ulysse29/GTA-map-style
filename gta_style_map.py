@@ -17,12 +17,13 @@ import osmnx as ox
 from matplotlib.collections import LineCollection, PatchCollection
 from matplotlib.patches import Polygon as MplPolygon
 
-# Miroirs Overpass essayés dans l'ordre jusqu'à succès (le principal 403/rate-limit souvent)
+# Miroirs Overpass essayés dans l'ordre jusqu'à succès (le principal 403/rate-limit souvent).
+# osmnx ajoute "/interpreter" lui-même : ne PAS inclure ce suffixe ici.
 OVERPASS_ENDPOINTS = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter",
-    "https://overpass.osm.ch/api/interpreter",
+    "https://overpass-api.de/api",
+    "https://overpass.kumi.systems/api",
+    "https://overpass.private.coffee/api",
+    "https://overpass.osm.ch/api",
 ]
 ox.settings.overpass_url = OVERPASS_ENDPOINTS[0]
 ox.settings.use_cache = True
@@ -62,19 +63,20 @@ TAGS = {
 
 
 def resolve_bbox(place, bbox_arg, pad=0.002):
-    """Retourne (nord, sud, est, ouest). Repli sur le centroïde si la requête
-    ne renvoie qu'un point (petits lieux), avec un tampon plus large."""
+    """Retourne (left, bottom, right, top) = (ouest, sud, est, nord),
+    l'ordre attendu par osmnx (graph_from_bbox / features_from_bbox).
+    Repli sur le centroïde si la requête ne renvoie qu'un point (petits lieux)."""
     if bbox_arg:
-        n, s, e, w = (float(v) for v in bbox_arg.split(","))
-        return (n, s, e, w)
+        n, s, e, w = (float(v) for v in bbox_arg.split(","))  # saisie : nord,sud,est,ouest
+        return (w, s, e, n)
     try:
         gdf = ox.geocode_to_gdf(place)
         w, s, e, n = gdf.total_bounds  # xmin, ymin, xmax, ymax
-        return (n + pad, s - pad, e + pad, w - pad)
+        return (w - pad, s - pad, e + pad, n + pad)
     except Exception:
         lat, lon = ox.geocode(place)  # point (petit lieu)
         big = 0.01  # ~1 km
-        return (lat + big, lat - big, lon + big, lon - big)
+        return (lon - big, lat - big, lon + big, lat + big)
 
 
 def fetch_edges(bbox):
