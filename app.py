@@ -18,6 +18,8 @@ st.caption(
     "(© contributeurs OpenStreetMap, ODbL 1.0) — style original, aucun asset Rockstar."
 )
 
+zone_title = "ZONE"  # valeur neutre (Streamlit exécute tout le script à chaque run)
+
 with st.sidebar:
     st.header("Zone à cartographier")
     mode = st.radio("Mode", ["Ville (nom)", "Coordonnées (bbox)"])
@@ -27,8 +29,9 @@ with st.sidebar:
     else:
         place = None
         bbox_arg = st.text_input(
-            "Bbox (nord,sud,est,ouest)", "25.7920,25.7720,-80.1400,-80.1200"
+            "Bbox (nord,sud,est,ouest)", "48.5638,48.5518,-4.6928,-4.7048"
         )
+        zone_title = st.text_input("Titre de la carte", "PORTSALL")
     dpi = st.slider("Résolution (dpi)", 100, 300, 200, step=25)
     run = st.button("🎨 Générer la carte", type="primary")
 
@@ -36,7 +39,7 @@ if run:
     with st.spinner("Téléchargement des données OpenStreetMap et rendu…"):
         try:
             bbox, limit = gm.resolve_bbox(place, bbox_arg)
-            title = place or "ZONE"
+            title = place or zone_title
             edges = gm.fetch_edges(bbox)
             feats = gm.fetch_features(bbox)
             layers = gm.build_layers(feats)
