@@ -16,7 +16,8 @@ import numpy as np
 import pandas as pd
 import geopandas as gpd
 import osmnx as ox
-from shapely.geometry import box
+from shapely.geometry import box, Point
+from shapely.ops import unary_union, polygonize
 from matplotlib.collections import LineCollection, PatchCollection
 from matplotlib.patches import Polygon as MplPolygon
 
@@ -63,7 +64,7 @@ TAGS = {
                 "cemetery", "forest", "meadow", "farmland", "orchard",
                 "village_green", "recreation_ground"],
     "leisure": ["park", "garden", "pitch", "playground"],
-    "natural": ["water", "bay", "beach"],
+    "natural": ["water", "bay", "beach", "coastline"],
     "waterway": ["river", "stream", "canal"],
     "building": True,
 }
@@ -117,9 +118,40 @@ def build_layers(feats):
         "beach": mask("natural", {"beach"}),
         "water": mask("natural", WATER_NATURAL),
         "waterway": mask("waterway"),  # rivières / canaux (lignes)
+        "coastline": mask("natural", {"coastline"}),  # lignes de côte (lignes)
         "park": pd.concat([mask("leisure"), mask("landuse", GREEN_LANDUSE)]),
         "building": mask("building"),
     }
+
+
+def land_polygon(bbox, coast_gdf, edges):
+    """Construit la masse terrestre depuis les lignes de côte OSM et le cadre.
+
+    La côte traverse le cadre ; on polygonise (côte + bords du cadre) et on
+    garde les polygones qui contiennent le centre du réseau routier (la terre).
+    Retourne None si pas de côte dans le cadre (rendu intérieur)."""
+    if coast_gdf is None or coast_gdf.empty:
+        return None
+    b = gpd.GeoSeries([box(*bbox)], crs=4326).to_crs(coast_gdf.crs).iloc[0]
+    lines = []
+    for g in coast_gdf.geometry:
+        if g is None or g.is_empty:
+            continue
+        g = g.intersection(b)
+        if g.geom_type == "LineString":
+            lines.append(g)
+        elif g.geom_type == "MultiLineString":
+            lines.extend(g.geoms)
+    if not lines:
+        return None
+    merged = unary_union([*lines, b.exterior])
+    cx = (edges.total_bounds[0] + edges.total_bounds[2]) / 2
+    cy = (edges.total_bounds[1] + edges.total_bounds[3]) / 2
+    center = Point(cx, cy)
+    land = [p for p in polygonize(merged) if p.contains(center)]
+    if not land:
+        return None
+    return gpd.GeoDataFrame(geometry=[unary_union(land)], crs=coast_gdf.crs)
 
 
 def polygons_of(gdf):
@@ -132,7 +164,7 @@ def polygons_of(gdf):
     return patches
 
 
-def build_figure(edges, layers, title, land_gdf=None, dpi=200):
+def build_figure(edges, layers, title, land_gdf=None, bbox=None, dpi=200):
     """Construit la figure matplotlib stylisée (sans la sauvegarder).
 
     layers : dict nom -> GeoDataFrame (polygones et/ou lignes).
@@ -146,10 +178,14 @@ def build_figure(edges, layers, title, land_gdf=None, dpi=200):
     fig.patch.set_facecolor(SEA)   # la mer turquoise est le fond partout
     ax.set_facecolor(SEA)
 
-    # Masse terrestre : limite administrative si fournie, sinon rectangle du bbox
+    # Masse terrestre : limite administrative si fournie, sinon construction
+    # depuis les lignes de côte OSM ; repli rectangle si aucune côte (intérieur)
     if land_gdf is not None and not land_gdf.empty:
         land = land_gdf.to_crs(3857)
     else:
+        coast = layers.pop("coastline", None)
+        land = land_polygon(bbox, coast, edges) if (bbox and coast is not None) else None
+    if land is None:
         xmin, ymin, xmax, ymax = edges.total_bounds
         land = gpd.GeoDataFrame(geometry=[box(xmin, ymin, xmax, ymax)], crs=edges.crs)
     ax.add_collection(PatchCollection(polygons_of(land), facecolor=LAND,
@@ -200,8 +236,8 @@ def build_figure(edges, layers, title, land_gdf=None, dpi=200):
     return fig
 
 
-def render(edges, layers, title, out, land_gdf=None, dpi=200):
-    fig = build_figure(edges, layers, title, land_gdf=land_gdf, dpi=dpi)
+def render(edges, layers, title, out, land_gdf=None, bbox=None, dpi=200):
+    fig = build_figure(edges, layers, title, land_gdf=land_gdf, bbox=bbox, dpi=dpi)
     fig.savefig(out, facecolor=SEA, bbox_inches="tight", pad_inches=0.15, dpi=dpi)
     plt.close(fig)
     n = sum(1 for g in edges.geometry if g.geom_type == "LineString")
@@ -219,7 +255,7 @@ def main():
     bbox, limit = resolve_bbox(a.place, a.bbox)
     feats = fetch_features(bbox)
     render(fetch_edges(bbox), build_layers(feats), a.place or "ZONE", a.out,
-           land_gdf=limit)
+           land_gdf=limit, bbox=bbox)
 
 
 if __name__ == "__main__":

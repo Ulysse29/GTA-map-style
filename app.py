@@ -64,7 +64,7 @@ if run:
             edges = gm.fetch_edges(bbox)
             feats = gm.fetch_features(bbox)
             layers = gm.build_layers(feats)
-            fig = gm.build_figure(edges, layers, title, land_gdf=limit, dpi=dpi)
+            fig = gm.build_figure(edges, layers, title, land_gdf=limit, bbox=bbox, dpi=dpi)
             buf = io.BytesIO()
             fig.savefig(buf, format="png", facecolor=gm.SEA,
                         bbox_inches="tight", pad_inches=0.15, dpi=dpi)
