@@ -5,6 +5,7 @@ Lancement local :  streamlit run app.py
 Données © OpenStreetMap contributors (ODbL 1.0). Style original inspiré Vice City.
 """
 import io
+import math
 
 import streamlit as st
 
@@ -28,15 +29,35 @@ with st.sidebar:
         bbox_arg = None
     else:
         place = None
-        bbox_arg = st.text_input(
-            "Bbox (nord,sud,est,ouest)", "48.5638,48.5518,-4.6928,-4.7048"
+        raw = st.text_input(
+            "Bbox (nord,sud,est,ouest) ou point Google Maps (lat,lon)",
+            "48.55778837731341, -4.698608175544857",
         )
+        radius = st.slider("Rayon autour du point (km)", 0.3, 3.0, 0.7, 0.1)
         zone_title = st.text_input("Titre de la carte", "PORTSALL")
+        bbox_arg = None
+        try:
+            parts = [float(v) for v in raw.replace(" ", "").split(",")]
+        except ValueError:
+            parts = []
+        if len(parts) == 4:                          # nord,sud,est,ouest
+            bbox_arg = raw
+        elif len(parts) == 2:                        # lat,lon Google Maps
+            lat, lon = parts
+            dlat = radius / 111.0                    # 1° de latitude ≈ 111 km
+            dlon = dlat / math.cos(math.radians(lat))  # 1° de longitude ≈ 111·cos(lat) km
+            bbox_arg = (f"{lat + dlat:.5f},{lat - dlat:.5f},"
+                        f"{lon + dlon:.5f},{lon - dlon:.5f}")
+        else:
+            st.error("Saisis soit 4 valeurs (nord,sud,est,ouest), soit 2 (lat,lon).")
     dpi = st.slider("Résolution (dpi)", 100, 300, 200, step=25)
     run = st.button("🎨 Générer la carte", type="primary")
 
 if run:
-    with st.spinner("Téléchargement des données OpenStreetMap et rendu…"):
+    if not place and not bbox_arg:
+        st.error("Saisis une ville, ou des coordonnées valides (4 ou 2 valeurs).")
+    else:
+      with st.spinner("Téléchargement des données OpenStreetMap et rendu…"):
         try:
             bbox, limit = gm.resolve_bbox(place, bbox_arg)
             title = place or zone_title
