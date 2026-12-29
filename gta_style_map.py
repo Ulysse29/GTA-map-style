@@ -44,16 +44,17 @@ def _with_overpass_fallback(fetch_fn, *args, **kwargs):
         f"Tous les miroirs Overpass ont échoué. Dernière erreur ({url}) : {last_err}"
     )
 
-BG = "#0d0a26"        # nuit violette
-SEA = "#0e3a5f"       # océan profond
-LAND = "#e9b872"      # sable chaud
-PARK = "#2e8b6a"      # végétation
-WATER = "#0a5a8a"     # eau intérieure
-BUILDING = "#5b3a8e"  # blocs violets
-ROAD = "#ff4fa3"      # routes néon rose
-ROAD_GLOW = "#ff2e88"
-TITLE = "#ffd166"     # titre jaune soleil
-STROKE = "#7b2cbf"    # contour violet
+BG = "#ebebeb"        # fond gris-blanc (terre)
+SEA = "#01abc8"       # océan turquoise vif
+LAND = "#ebebeb"      # terre claire
+PARK = "#619f97"      # végétation vert sauge
+WATER = "#9bc3c9"     # eau intérieure turquoise pâle
+BEACH = "#f2e3c9"     # sable pâle
+BUILDING = "#c9c9c9"  # blocs gris
+ROAD = "#f28c28"      # routes orange
+ROAD_GLOW = "#ff6b1a" # halo orange soutenu
+TITLE = "#2b2b2b"     # titre gris anthracite
+STROKE = "#ffffff"    # contour blanc
 
 TAGS = {
     "landuse": ["residential", "commercial", "industrial", "retail", "grass",
@@ -140,18 +141,20 @@ def build_figure(edges, layers, title, dpi=200):
     fig.patch.set_facecolor(BG)
     ax.set_facecolor(SEA)
 
-    style = {"land": (LAND, 0.95, 1), "beach": ("#f5d9a8", 0.95, 1.5),
-             "water": (WATER, 0.95, 2),
-             "park": (PARK, 0.95, 3), "building": (BUILDING, 0.6, 4)}
+    style = {"land": (LAND, 0.95, 1, "none"), "beach": (BEACH, 0.95, 1.5, "none"),
+             "water": (WATER, 0.95, 2, "none"),
+             "park": (PARK, 0.95, 3, "none"),
+             "building": (BUILDING, 0.9, 4, "#ffffff")}
     for name, gdf in layers.items():
-        color, alpha, z = style.get(name, ("#888888", 0.9, 1))
+        color, alpha, z, edge = style.get(name, ("#888888", 0.9, 1, "none"))
         if gdf is None or gdf.empty:
             continue
         ax.add_collection(PatchCollection(polygons_of(gdf), facecolor=color,
-                                          edgecolor="none", alpha=alpha, zorder=z))
+                                          edgecolor=edge, linewidths=0.3,
+                                          alpha=alpha, zorder=z))
 
-    ax.add_collection(LineCollection(segments, colors=ROAD_GLOW, linewidths=5,
-                                     alpha=0.25, capstyle="round", zorder=5))
+    ax.add_collection(LineCollection(segments, colors=ROAD_GLOW, linewidths=6,
+                                     alpha=0.15, capstyle="round", zorder=5))
     ax.add_collection(LineCollection(segments, colors=ROAD, linewidths=1.6,
                                      capstyle="round", zorder=6))
 
@@ -167,12 +170,12 @@ def build_figure(edges, layers, title, dpi=200):
             fontweight="bold", fontstyle="italic", color=TITLE, va="top",
             path_effects=stroke, zorder=10)
     ax.text(0.03, 0.885, "carte stylisée — données © OpenStreetMap (ODbL)",
-            transform=ax.transAxes, fontsize=11, color="#f1faee", va="top",
+            transform=ax.transAxes, fontsize=11, color="#4a4a4a", va="top",
             alpha=0.85, zorder=10)
     ax.annotate("", xy=(0.94, 0.92), xytext=(0.94, 0.85), xycoords=ax.transAxes,
-                arrowprops=dict(arrowstyle="-|>", color=TITLE, lw=2.5), zorder=10)
+                arrowprops=dict(arrowstyle="-|>", color="#f28c28", lw=2.5), zorder=10)
     ax.text(0.94, 0.935, "N", transform=ax.transAxes, fontsize=18, fontweight="bold",
-            color=TITLE, ha="center", va="bottom", path_effects=stroke, zorder=10)
+            color="#f28c28", ha="center", va="bottom", path_effects=stroke, zorder=10)
     return fig
 
 
