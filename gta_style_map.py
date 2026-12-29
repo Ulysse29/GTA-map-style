@@ -14,7 +14,9 @@ import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import geopandas as gpd
 import osmnx as ox
+from shapely.geometry import box
 from matplotlib.collections import LineCollection, PatchCollection
 from matplotlib.patches import Polygon as MplPolygon
 
@@ -74,20 +76,20 @@ WATER_NATURAL = {"water", "bay"}
 
 
 def resolve_bbox(place, bbox_arg, pad=0.002):
-    """Retourne (left, bottom, right, top) = (ouest, sud, est, nord),
-    l'ordre attendu par osmnx (graph_from_bbox / features_from_bbox).
-    Repli sur le centroïde si la requête ne renvoie qu'un point (petits lieux)."""
+    """Retourne (bbox, limite_gdf) : bbox au format (left, bottom, right, top)
+    attendu par osmnx, plus le GeoDataFrame de la limite administrative géocodée.
+    limite_gdf vaut None en cas de bbox manuelle ou de repli sur un point."""
     if bbox_arg:
         n, s, e, w = (float(v) for v in bbox_arg.split(","))  # saisie : nord,sud,est,ouest
-        return (w, s, e, n)
+        return (w, s, e, n), None
     try:
         gdf = ox.geocode_to_gdf(place)
         w, s, e, n = gdf.total_bounds  # xmin, ymin, xmax, ymax
-        return (w - pad, s - pad, e + pad, n + pad)
+        return (w - pad, s - pad, e + pad, n + pad), gdf
     except Exception:
         lat, lon = ox.geocode(place)  # point (petit lieu)
         big = 0.01  # ~1 km
-        return (lon - big, lat - big, lon + big, lat + big)
+        return (lon - big, lat - big, lon + big, lat + big), None
 
 
 def fetch_edges(bbox):
@@ -112,7 +114,6 @@ def build_layers(feats):
         return feats[feats[col].isin(values)]
 
     return {
-        "land": mask("landuse", LAND_LANDUSE),
         "beach": mask("natural", {"beach"}),
         "water": mask("natural", WATER_NATURAL),
         "waterway": mask("waterway"),  # rivières / canaux (lignes)
@@ -131,19 +132,30 @@ def polygons_of(gdf):
     return patches
 
 
-def build_figure(edges, layers, title, dpi=200):
+def build_figure(edges, layers, title, land_gdf=None, dpi=200):
     """Construit la figure matplotlib stylisée (sans la sauvegarder).
 
-    layers : dict nom -> GeoDataFrame de polygones (ex: {"land": gdf, "water": gdf, ...}).
+    layers : dict nom -> GeoDataFrame (polygones et/ou lignes).
+    land_gdf : polygone de la limite administrative (masse terrestre) ;
+    si None, un rectangle englobant les routes fait office de terre.
     Retourne la figure ; l'appelant est responsable de la fermer (plt.close).
     """
     segments = [np.asarray(g.coords) for g in edges.geometry if g.geom_type == "LineString"]
 
     fig, ax = plt.subplots(figsize=(12, 12), dpi=dpi)
-    fig.patch.set_facecolor(BG)
+    fig.patch.set_facecolor(SEA)   # la mer turquoise est le fond partout
     ax.set_facecolor(SEA)
 
-    style = {"land": (LAND, 0.95, 1, "none"), "beach": (BEACH, 0.95, 1.5, "none"),
+    # Masse terrestre : limite administrative si fournie, sinon rectangle du bbox
+    if land_gdf is not None and not land_gdf.empty:
+        land = land_gdf.to_crs(3857)
+    else:
+        xmin, ymin, xmax, ymax = edges.total_bounds
+        land = gpd.GeoDataFrame(geometry=[box(xmin, ymin, xmax, ymax)], crs=edges.crs)
+    ax.add_collection(PatchCollection(polygons_of(land), facecolor=LAND,
+                                      edgecolor="none", alpha=1.0, zorder=1))
+
+    style = {"beach": (BEACH, 0.95, 1.5, "none"),
              "water": (WATER, 0.95, 2, "none"),
              "waterway": (WATER, 1.0, 2.5, "none"),
              "park": (PARK, 0.95, 3, "none"),
@@ -168,7 +180,7 @@ def build_figure(edges, layers, title, dpi=200):
                                      capstyle="round", zorder=6))
 
     xmin, ymin, xmax, ymax = edges.total_bounds
-    m = (xmax - xmin) * 0.06
+    m = (xmax - xmin) * 0.15
     ax.set_xlim(xmin - m, xmax + m)
     ax.set_ylim(ymin - m, ymax + m)
     ax.set_aspect("equal")
@@ -182,15 +194,15 @@ def build_figure(edges, layers, title, dpi=200):
             transform=ax.transAxes, fontsize=11, color="#4a4a4a", va="top",
             alpha=0.85, zorder=10)
     ax.annotate("", xy=(0.94, 0.92), xytext=(0.94, 0.85), xycoords=ax.transAxes,
-                arrowprops=dict(arrowstyle="-|>", color="#f28c28", lw=2.5), zorder=10)
+                arrowprops=dict(arrowstyle="-|>", color=ROAD, lw=2.5), zorder=10)
     ax.text(0.94, 0.935, "N", transform=ax.transAxes, fontsize=18, fontweight="bold",
-            color="#f28c28", ha="center", va="bottom", path_effects=stroke, zorder=10)
+            color=ROAD, ha="center", va="bottom", path_effects=stroke, zorder=10)
     return fig
 
 
-def render(edges, layers, title, out, dpi=200):
-    fig = build_figure(edges, layers, title, dpi=dpi)
-    fig.savefig(out, facecolor=BG, bbox_inches="tight", pad_inches=0.15, dpi=dpi)
+def render(edges, layers, title, out, land_gdf=None, dpi=200):
+    fig = build_figure(edges, layers, title, land_gdf=land_gdf, dpi=dpi)
+    fig.savefig(out, facecolor=SEA, bbox_inches="tight", pad_inches=0.15, dpi=dpi)
     plt.close(fig)
     n = sum(1 for g in edges.geometry if g.geom_type == "LineString")
     print(f"OK -> {out} ({n} segments de routes)")
@@ -204,9 +216,10 @@ def main():
     a = p.parse_args()
     if not a.place and not a.bbox:
         p.error("indiquez une ville ou --bbox")
-    bbox = resolve_bbox(a.place, a.bbox)
+    bbox, limit = resolve_bbox(a.place, a.bbox)
     feats = fetch_features(bbox)
-    render(fetch_edges(bbox), build_layers(feats), a.place or "ZONE", a.out)
+    render(fetch_edges(bbox), build_layers(feats), a.place or "ZONE", a.out,
+           land_gdf=limit)
 
 
 if __name__ == "__main__":

@@ -35,14 +35,14 @@ with st.sidebar:
 if run:
     with st.spinner("Téléchargement des données OpenStreetMap et rendu…"):
         try:
-            bbox = gm.resolve_bbox(place, bbox_arg)
+            bbox, limit = gm.resolve_bbox(place, bbox_arg)
             title = place or "ZONE"
             edges = gm.fetch_edges(bbox)
             feats = gm.fetch_features(bbox)
             layers = gm.build_layers(feats)
-            fig = gm.build_figure(edges, layers, title, dpi=dpi)
+            fig = gm.build_figure(edges, layers, title, land_gdf=limit, dpi=dpi)
             buf = io.BytesIO()
-            fig.savefig(buf, format="png", facecolor=gm.BG,
+            fig.savefig(buf, format="png", facecolor=gm.SEA,
                         bbox_inches="tight", pad_inches=0.15, dpi=dpi)
             import matplotlib.pyplot as plt
             plt.close(fig)
