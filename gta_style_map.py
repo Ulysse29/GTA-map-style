@@ -62,6 +62,7 @@ TAGS = {
                 "village_green", "recreation_ground"],
     "leisure": ["park", "garden", "pitch", "playground"],
     "natural": ["water", "bay", "beach"],
+    "waterway": ["river", "stream", "canal"],
     "building": True,
 }
 
@@ -114,6 +115,7 @@ def build_layers(feats):
         "land": mask("landuse", LAND_LANDUSE),
         "beach": mask("natural", {"beach"}),
         "water": mask("natural", WATER_NATURAL),
+        "waterway": mask("waterway"),  # rivières / canaux (lignes)
         "park": pd.concat([mask("leisure"), mask("landuse", GREEN_LANDUSE)]),
         "building": mask("building"),
     }
@@ -143,15 +145,22 @@ def build_figure(edges, layers, title, dpi=200):
 
     style = {"land": (LAND, 0.95, 1, "none"), "beach": (BEACH, 0.95, 1.5, "none"),
              "water": (WATER, 0.95, 2, "none"),
+             "waterway": (WATER, 1.0, 2.5, "none"),
              "park": (PARK, 0.95, 3, "none"),
              "building": (BUILDING, 0.9, 4, "#ffffff")}
     for name, gdf in layers.items():
         color, alpha, z, edge = style.get(name, ("#888888", 0.9, 1, "none"))
         if gdf is None or gdf.empty:
             continue
-        ax.add_collection(PatchCollection(polygons_of(gdf), facecolor=color,
-                                          edgecolor=edge, linewidths=0.3,
-                                          alpha=alpha, zorder=z))
+        lines = [np.asarray(g.coords) for g in gdf.geometry if g.geom_type == "LineString"]
+        if lines:  # rivières, canaux, etc.
+            ax.add_collection(LineCollection(lines, colors=color, linewidths=2.5,
+                                             alpha=alpha, capstyle="round", zorder=z))
+        polys = polygons_of(gdf)
+        if polys:
+            ax.add_collection(PatchCollection(polys, facecolor=color,
+                                              edgecolor=edge, linewidths=0.3,
+                                              alpha=alpha, zorder=z))
 
     ax.add_collection(LineCollection(segments, colors=ROAD_GLOW, linewidths=6,
                                      alpha=0.15, capstyle="round", zorder=5))
